@@ -1,0 +1,431 @@
+{
+	log default {
+		output stderr
+		format json
+		level WARN
+	}
+}
+
+(access_log) {
+	log {
+		output stderr
+		format json
+		level INFO
+	}
+	@health path /health
+	log_skip @health
+}
+
+(common_security_headers) {
+	header {
+		defer
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Frame-Options "SAMEORIGIN"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), microphone=(self), geolocation=(), payment=(), usb=()"
+		-Server
+		-Via
+		-X-Powered-By
+	}
+
+	# Ensure dynamic runtime environment config is NEVER cached by browsers
+	@nocache path /env-config.js
+	header @nocache {
+		defer
+		-Expires
+		Cache-Control "no-cache, no-store, must-revalidate"
+		Pragma "no-cache"
+	}
+}
+
+(protocol_guard) {
+	@insecure_protocol {
+		protocol http/1.0
+	}
+	route @insecure_protocol {
+		respond "HTTP/1.1 or HTTP/2 is required" 426 {
+			close
+		}
+	}
+}
+
+# ==============================================================================
+# DEVELOP ENVIRONMENT: dev.cura.technesian.com & dev-bridge.technesian.com
+# ==============================================================================
+(dev_cura_routing) {
+	import access_log
+	import common_security_headers
+	import protocol_guard
+
+	# TV Display
+	redir /tv /tv/ permanent
+	handle_path /tv/* {
+		reverse_proxy cura-dev-tv:5500
+	}
+
+	# TV Legacy backward compatibility
+	redir /config /tv/config permanent
+	redir /tv-legacy /tv/ permanent
+	handle_path /tv-legacy/* {
+		reverse_proxy cura-dev-tv:5500
+	}
+
+	# Text to Speech service
+	handle_path /tts/* {
+		reverse_proxy cura-tts:8080
+	}
+	handle_path /text-to-speach/* {
+		reverse_proxy cura-tts:8080
+	}
+
+	# Patient Portal Display (standalone container on Port 3001)
+	handle_path /patient/* {
+		reverse_proxy cura-dev-patient-portal:3001
+	}
+
+	# Patient Portal Direct Backend APIs (photo serving, OTP, bookings, billing)
+	handle /patient-portal/* {
+		reverse_proxy cura-dev-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	# ABDM inbound webhooks & Health Check
+	handle /abdm/* {
+		reverse_proxy cura-dev-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+	handle /health {
+		reverse_proxy cura-dev-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	# Backend Auth endpoints
+	handle /auth/* {
+		reverse_proxy cura-dev-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	# Backend API endpoints (/api/* -> backend /*)
+	redir /api /api/ permanent
+	handle_path /api/* {
+		reverse_proxy cura-dev-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	# Frontend Next.js UI (cura-dev-ui) - fallback for all other routes
+	handle {
+		reverse_proxy cura-dev-ui:80 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+}
+
+http://dev.cura.technesian.com {
+	import dev_cura_routing
+}
+
+dev.cura.technesian.com {
+	import dev_cura_routing
+}
+
+dev.patient.cura.technesian.com, dev.portal.cura.technesian.com, portal.dev.cura.technesian.com {
+	import access_log
+	import common_security_headers
+	import protocol_guard
+
+	redir /api /api/ permanent
+	handle_path /api/* {
+		reverse_proxy cura-dev-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	handle /patient-portal/* {
+		reverse_proxy cura-dev-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	handle {
+		reverse_proxy cura-dev-patient-portal:3001 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+}
+
+dev-bridge.technesian.com {
+	import access_log
+	import common_security_headers
+	import protocol_guard
+
+	reverse_proxy 161.118.188.199:8011 {
+		header_up X-Client-Protocol {http.request.proto}
+	}
+}
+
+# ==============================================================================
+# SANDBOX ENVIRONMENT: sbx.cura.technesian.com & sbx.bridge.technesian.com
+# ==============================================================================
+(sbx_cura_routing) {
+	import access_log
+	import common_security_headers
+	import protocol_guard
+
+	# TV Display
+	redir /tv /tv/ permanent
+	handle_path /tv/* {
+		reverse_proxy cura-sbx-tv:5500
+	}
+
+	# TV Legacy backward compatibility
+	redir /config /tv/config permanent
+	redir /tv-legacy /tv/ permanent
+	handle_path /tv-legacy/* {
+		reverse_proxy cura-sbx-tv:5500
+	}
+
+	# Text to Speech service
+	handle_path /tts/* {
+		reverse_proxy cura-tts:8080
+	}
+	handle_path /text-to-speach/* {
+		reverse_proxy cura-tts:8080
+	}
+
+	# Patient Portal Display (standalone container on Port 3001)
+	handle_path /patient/* {
+		reverse_proxy cura-sbx-patient-portal:3001
+	}
+
+	# Patient Portal Direct Backend APIs (photo serving, OTP, bookings, billing)
+	handle /patient-portal/* {
+		reverse_proxy cura-sbx-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	# ABDM inbound webhooks & Health Check
+	handle /abdm/* {
+		reverse_proxy cura-sbx-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+	handle /health {
+		reverse_proxy cura-sbx-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	# Backend Auth endpoints
+	handle /auth/* {
+		reverse_proxy cura-sbx-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	# Backend API endpoints (/api/* -> backend /*)
+	redir /api /api/ permanent
+	handle_path /api/* {
+		reverse_proxy cura-sbx-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	# Frontend Next.js UI (cura-sbx-ui) - fallback for all other routes
+	handle {
+		reverse_proxy cura-sbx-ui:80 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+}
+
+http://sbx.cura.technesian.com {
+	import sbx_cura_routing
+}
+
+sbx.cura.technesian.com {
+	import sbx_cura_routing
+}
+
+sbx.patient.cura.technesian.com, sbx.portal.cura.technesian.com, portal.sbx.cura.technesian.com {
+	import access_log
+	import common_security_headers
+	import protocol_guard
+
+	redir /api /api/ permanent
+	handle_path /api/* {
+		reverse_proxy cura-sbx-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	handle /patient-portal/* {
+		reverse_proxy cura-sbx-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	handle {
+		reverse_proxy cura-sbx-patient-portal:3001 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+}
+
+sbx.bridge.technesian.com {
+	import access_log
+	import common_security_headers
+	import protocol_guard
+
+	reverse_proxy 161.118.188.199:8000 {
+		header_up X-Client-Protocol {http.request.proto}
+	}
+}
+
+# ==============================================================================
+# PRODUCTION ENVIRONMENT: hms.cura.technesian.com & bridge.technesian.com
+# ==============================================================================
+(prod_cura_routing) {
+	import access_log
+	import common_security_headers
+	import protocol_guard
+
+	# TV Display
+	redir /tv /tv/ permanent
+	handle_path /tv/* {
+		reverse_proxy cura-prod-tv:5500
+	}
+
+	# TV Legacy backward compatibility
+	redir /config /tv/config permanent
+	redir /tv-legacy /tv/ permanent
+	handle_path /tv-legacy/* {
+		reverse_proxy cura-prod-tv:5500
+	}
+
+	# Text to Speech service
+	handle_path /tts/* {
+		reverse_proxy cura-tts:8080
+	}
+	handle_path /text-to-speach/* {
+		reverse_proxy cura-tts:8080
+	}
+
+	# Patient Portal Display (standalone container on Port 3001)
+	handle_path /patient/* {
+		reverse_proxy cura-prod-patient-portal:3001
+	}
+
+	# Patient Portal Direct Backend APIs (photo serving, OTP, bookings, billing)
+	handle /patient-portal/* {
+		reverse_proxy cura-prod-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	# ABDM inbound webhooks & Health Check
+	handle /abdm/* {
+		reverse_proxy cura-prod-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+	handle /health {
+		reverse_proxy cura-prod-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	# Backend Auth endpoints
+	handle /auth/* {
+		reverse_proxy cura-prod-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	# Backend API endpoints (/api/* -> backend /*)
+	redir /api /api/ permanent
+	handle_path /api/* {
+		reverse_proxy cura-prod-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	# Frontend Next.js UI (cura-prod-ui) - fallback for all other routes
+	handle {
+		reverse_proxy cura-prod-ui:80 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+}
+
+hms.cura.technesian.com, cura.technesian.com, prod.cura.technesian.com {
+	import prod_cura_routing
+}
+
+patient.cura.technesian.com, portal.cura.technesian.com, patient.technesian.com, portal.technesian.com {
+	import access_log
+	import common_security_headers
+	import protocol_guard
+
+	redir /api /api/ permanent
+	handle_path /api/* {
+		reverse_proxy cura-prod-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	handle /patient-portal/* {
+		reverse_proxy cura-prod-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	handle {
+		reverse_proxy cura-prod-patient-portal:3001 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+}
+
+api.technesian.com {
+	import access_log
+	import common_security_headers
+	import protocol_guard
+
+	handle_path /api/* {
+		reverse_proxy cura-prod-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+
+	handle {
+		reverse_proxy cura-prod-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+}
+
+bridge.technesian.com {
+	import access_log
+	import common_security_headers
+	import protocol_guard
+
+	reverse_proxy 161.118.188.199:8010 {
+		header_up X-Client-Protocol {http.request.proto}
+	}
+}
+
+# ==============================================================================
+# LOCAL / IP FALLBACK
+# ==============================================================================
+localhost, 127.0.0.1 {
+	import access_log
+	tls internal
+	respond "HMS Multi-Environment Ingress Proxy Active." 200
+}
