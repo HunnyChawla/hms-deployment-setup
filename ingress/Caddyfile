@@ -97,6 +97,13 @@
 			header_up X-Client-Protocol {http.request.proto}
 		}
 	}
+	# Meta WhatsApp Cloud API webhook (publicly reachable; signature-verified inside notification-api)
+	handle /webhooks/whatsapp {
+		rewrite * /api/v1/webhooks/whatsapp
+		reverse_proxy cura-notification-api:8083 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
 	handle /health {
 		reverse_proxy cura-dev-backend:8000 {
 			header_up X-Client-Protocol {http.request.proto}
@@ -216,6 +223,13 @@ dev-bridge.technesian.com {
 			header_up X-Client-Protocol {http.request.proto}
 		}
 	}
+	# Meta WhatsApp Cloud API webhook (publicly reachable; signature-verified inside notification-api)
+	handle /webhooks/whatsapp {
+		rewrite * /api/v1/webhooks/whatsapp
+		reverse_proxy cura-notification-api:8083 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
 	handle /health {
 		reverse_proxy cura-sbx-backend:8000 {
 			header_up X-Client-Protocol {http.request.proto}
@@ -332,6 +346,13 @@ sbx.bridge.technesian.com {
 	# ABDM inbound webhooks & Health Check
 	handle /abdm/* {
 		reverse_proxy cura-prod-backend:8000 {
+			header_up X-Client-Protocol {http.request.proto}
+		}
+	}
+	# Meta WhatsApp Cloud API webhook (publicly reachable; signature-verified inside notification-api)
+	handle /webhooks/whatsapp {
+		rewrite * /api/v1/webhooks/whatsapp
+		reverse_proxy cura-notification-api:8083 {
 			header_up X-Client-Protocol {http.request.proto}
 		}
 	}
