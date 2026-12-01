@@ -1,0 +1,205 @@
+{
+  "realm": "notification-platform",
+  "displayName": "Technesian Notification Platform",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "waitIncrementSeconds": 60,
+  "maxDeltaTimeSeconds": 43200,
+  "failureFactor": 5,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "refreshTokenMaxReuse": 0,
+  "revokeRefreshToken": true,
+  "organizationsEnabled": true,
+  "attributes": {
+    "organizationsEnabled": "true"
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "platform_admin",
+        "description": "Global Notification Platform administrator with cross-tenant onboarding and configuration privileges"
+      }
+    ],
+    "client": {
+      "notification-api": [
+        { "name": "notification.view", "description": "View notifications, delivery logs, templates, and analytics" },
+        { "name": "notification.create", "description": "Send individual notifications" },
+        { "name": "notification.schedule", "description": "Schedule individual future notifications" },
+        { "name": "notification.cancel", "description": "Cancel pending scheduled notifications" },
+        { "name": "notification.retry", "description": "Retry failed notification jobs" },
+        { "name": "notification.manage", "description": "Manage notification templates, channel configs, and provider settings" },
+        { "name": "workspace.view", "description": "View tenant settings and members" },
+        { "name": "workspace.manage", "description": "Update tenant settings" },
+        { "name": "workspace.members.manage", "description": "Manage tenant members and role assignments" },
+        { "name": "platform.ops.view", "description": "View cross-tenant system health, queues, workers, schedulers, and audit logs" },
+        { "name": "platform.ops.manage", "description": "Trigger operational actions and test providers" },
+        { "name": "platform.settings.manage", "description": "Manage platform tenants, quotas, providers, and global settings" },
+        { "name": "sso.ticket.issue", "description": "Issue transitional SSO tickets for integrated applications" },
+        { "name": "workspace.integration.read", "description": "Read application integration mappings" },
+        {
+          "name": "platform_admin",
+          "description": "Global platform administrator across all tenants and platform settings",
+          "composite": true,
+          "composites": {
+            "client": {
+              "notification-api": [
+                "notification.view",
+                "notification.create",
+                "notification.schedule",
+                "notification.cancel",
+                "notification.retry",
+                "notification.manage",
+                "workspace.view",
+                "workspace.manage",
+                "workspace.members.manage",
+                "platform.ops.view",
+                "platform.ops.manage",
+                "platform.settings.manage"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  },
+  "scopeMappings": [
+    {
+      "client": "notification-ui",
+      "roles": ["platform_admin"]
+    }
+  ],
+  "clientScopeMappings": {
+    "notification-api": [
+      {
+        "client": "notification-ui",
+        "roles": [
+          "platform_admin",
+          "notification.view",
+          "notification.create",
+          "notification.schedule",
+          "notification.cancel",
+          "notification.retry",
+          "notification.manage",
+          "workspace.view",
+          "workspace.manage",
+          "workspace.members.manage",
+          "platform.ops.view",
+          "platform.ops.manage",
+          "platform.settings.manage"
+        ]
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "notification-api",
+      "name": "Notification Platform Resource Server",
+      "enabled": true,
+      "bearerOnly": true,
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false
+    },
+    {
+      "clientId": "notification-ui",
+      "name": "Notification Platform Console (OIDC PKCE + BFF)",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "basic",
+        "roles",
+        "profile",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "organization"
+      ],
+      "redirectUris": [
+        "http://localhost:3002/api/auth/keycloak/callback"
+      ],
+      "webOrigins": [
+        "http://localhost:3002"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3002/*",
+        "use.refresh.tokens": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "notification-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "notification-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "notification-api-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-client-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "multivalued": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "claim.name": "resource_access.notification-api.roles",
+            "jsonType.label": "String",
+            "usermodel.clientRoleMapping.clientId": "notification-api"
+          }
+        },
+        {
+          "name": "realm-global-roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "multivalued": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "notification-admin-sync",
+      "name": "Notification Platform Keycloak Admin Client",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true
+    }
+  ]
+}
