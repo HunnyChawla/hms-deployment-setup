@@ -300,8 +300,7 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USERNAME: ${RABBITMQ_USER:-cura_mq}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-cura_mq_pass}
-      HMS_BASE_URL: http://hms-backend:8000
-      HMS_INTERNAL_API_KEY: ${HMS_INTERNAL_API_KEY:-hms-portal-internal-secret-token}
+      NOTIFICATION_INTERNAL_API_SECRET: ${NOTIFICATION_INTERNAL_API_SECRET:-hms-portal-internal-secret-token}
       NOTIFICATION_PII_ENCRYPTION_KEY: ${NOTIFICATION_PII_ENCRYPTION_KEY:-dev-32-byte-base64-key-change-me!!}
       PROVIDER_WEBHOOK_SECRET: ${PROVIDER_WEBHOOK_SECRET:-dev-webhook-secret-change-me}
       KEYCLOAK_ENABLED: ${KEYCLOAK_ENABLED:-true}
@@ -346,7 +345,7 @@ services:
       - hms-network
     restart: unless-stopped
 
-  # Notification Scheduler (Birthday, Reconciliation, Due-Job Dispatcher)
+  # Notification Scheduler (Due-Job Dispatcher, Stale Recovery, Retention Cleanup)
   notification-scheduler:
     image: technesian/cura-notification-service:${NOTIFICATION_IMAGE_TAG:-latest}
     container_name: ${NOTIFICATION_SCHEDULER_CONTAINER_NAME:-cura-notification-scheduler}
@@ -362,8 +361,7 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USERNAME: ${RABBITMQ_USER:-cura_mq}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-cura_mq_pass}
-      HMS_BASE_URL: http://hms-backend:8000
-      HMS_INTERNAL_API_KEY: ${HMS_INTERNAL_API_KEY:-hms-portal-internal-secret-token}
+      NOTIFICATION_INTERNAL_API_SECRET: ${NOTIFICATION_INTERNAL_API_SECRET:-hms-portal-internal-secret-token}
       NOTIFICATION_PII_ENCRYPTION_KEY: ${NOTIFICATION_PII_ENCRYPTION_KEY:-dev-32-byte-base64-key-change-me!!}
     depends_on:
       db:
@@ -392,8 +390,7 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USERNAME: ${RABBITMQ_USER:-cura_mq}
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-cura_mq_pass}
-      HMS_BASE_URL: http://hms-backend:8000
-      HMS_INTERNAL_API_KEY: ${HMS_INTERNAL_API_KEY:-hms-portal-internal-secret-token}
+      NOTIFICATION_INTERNAL_API_SECRET: ${NOTIFICATION_INTERNAL_API_SECRET:-hms-portal-internal-secret-token}
       NOTIFICATION_PII_ENCRYPTION_KEY: ${NOTIFICATION_PII_ENCRYPTION_KEY:-dev-32-byte-base64-key-change-me!!}
       NOTIFICATION_SMS_MODE: ${NOTIFICATION_SMS_MODE:-mock}
       NOTIFICATION_EMAIL_MODE: ${NOTIFICATION_EMAIL_MODE:-mock}
