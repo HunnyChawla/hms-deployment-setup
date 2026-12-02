@@ -1,0 +1,290 @@
+# Standalone Multi-Tenant SaaS Notification Platform Compose Stack (Zero HMS Dependencies)
+services:
+  db:
+    image: postgres:${POSTGRES_VERSION:-15-alpine}
+    container_name: ${POSTGRES_CONTAINER_NAME:-notification-postgres}
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${NOTIFICATION_DB_NAME:-notification_db}
+      NOTIFICATION_DB_NAME: ${NOTIFICATION_DB_NAME:-notification_db}
+      NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER:-notification_user}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_pass}
+      KEYCLOAK_DB_NAME: ${KEYCLOAK_DB_NAME:-keycloak_db}
+      KEYCLOAK_DB_USER: ${KEYCLOAK_DB_USER:-keycloak_user}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak_pass}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "${POSTGRES_PORT:-5444}:5432"
+    volumes:
+      - notification_postgres_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${NOTIFICATION_DB_NAME:-notification_db}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - notification-network
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: ${RABBITMQ_CONTAINER_NAME:-notification-rabbitmq}
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-cura_mq}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-cura_mq_pass}
+    volumes:
+      - notification_rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: [ "CMD", "rabbitmq-diagnostics", "-q", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - notification-network
+    restart: unless-stopped
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:${KEYCLOAK_VERSION:-26.1.4}
+    container_name: ${KEYCLOAK_CONTAINER_NAME:-notification-keycloak}
+    command:
+      - ${KEYCLOAK_START_CMD:-start-dev}
+      - --import-realm
+      - --http-port=8080
+      - --health-enabled=true
+      - --metrics-enabled=true
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/${KEYCLOAK_DB_NAME:-keycloak_db}
+      KC_DB_USERNAME: ${KEYCLOAK_DB_USER:-keycloak_user}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak_pass}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-change-me-keycloak-admin}
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-http://localhost:8180}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: ${KEYCLOAK_PROXY_HEADERS:-xforwarded}
+      KC_HTTP_ENABLED: ${KEYCLOAK_HTTP_ENABLED:-true}
+    ports:
+      - "${KEYCLOAK_PORT:-8180}:8080"
+    volumes:
+      - ./keycloak/notification-platform-realm.json:/opt/keycloak/data/import/notification-platform-realm.json:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && echo -e 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && grep -q '200 OK' <&3" ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 45s
+    networks:
+      - notification-network
+    restart: unless-stopped
+
+  keycloak-init:
+    image: curlimages/curl:8.11.1
+    container_name: ${KEYCLOAK_INIT_CONTAINER_NAME:-notification-keycloak-init}
+    entrypoint: [ "/bin/sh", "-c" ]
+    command:
+      - "apk add --no-cache bash jq >/dev/null 2>&1 || true; /bin/bash /init-keycloak.sh"
+    user: root
+    environment:
+      KEYCLOAK_ADMIN_URL: http://keycloak:8080
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-notification-platform}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-change-me-keycloak-admin}
+      NOTIFICATION_UI_CLIENT_SECRET: ${NOTIFICATION_UI_CLIENT_SECRET:?NOTIFICATION_UI_CLIENT_SECRET must be set}
+      NOTIFICATION_INTEGRATION_CLIENT_SECRET: ${NOTIFICATION_INTEGRATION_CLIENT_SECRET:-dev-notification-integration-secret-change-me}
+      NOTIFICATION_ADMIN_SYNC_CLIENT_SECRET: ${NOTIFICATION_ADMIN_SYNC_CLIENT_SECRET:?NOTIFICATION_ADMIN_SYNC_CLIENT_SECRET must be set}
+      NOTIFICATION_UI_PUBLIC_URL: ${NOTIFICATION_UI_PUBLIC_URL:-http://localhost:3002}
+    volumes:
+      - ./keycloak/init-keycloak.sh:/init-keycloak.sh:ro
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    networks:
+      - notification-network
+    restart: "no"
+
+  notification-api:
+    build:
+      context: ../notification-service
+      dockerfile: Dockerfile
+    image: technesian/cura-notification-service:${NOTIFICATION_IMAGE_TAG:-latest}
+    container_name: ${NOTIFICATION_API_CONTAINER_NAME:-notification-api}
+    environment:
+      PORT: 8083
+      APP_ROLE: API
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      NOTIFICATION_ENFORCE_HARDENING: ${NOTIFICATION_ENFORCE_HARDENING:-true}
+      OPENAPI_ENABLED: ${OPENAPI_ENABLED:-false}
+      NOTIFICATION_DB_URL: jdbc:postgresql://db:5432/${NOTIFICATION_DB_NAME:-notification_db}
+      NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER:-notification_user}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_pass}
+      NOTIFICATION_DB_ADMIN_USER: ${POSTGRES_USER:-postgres}
+      NOTIFICATION_DB_ADMIN_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: ${RABBITMQ_USER:-cura_mq}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-cura_mq_pass}
+      NOTIFICATION_PII_ENCRYPTION_KEY: ${NOTIFICATION_PII_ENCRYPTION_KEY:?NOTIFICATION_PII_ENCRYPTION_KEY must be set}
+      PROVIDER_WEBHOOK_SECRET: ${PROVIDER_WEBHOOK_SECRET:?PROVIDER_WEBHOOK_SECRET must be set}
+      KEYCLOAK_ENABLED: "true"
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://keycloak:8080}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/notification-platform}
+      KEYCLOAK_JWKS_URI: ${KEYCLOAK_JWKS_URI:-http://keycloak:8080/realms/notification-platform/protocol/openid-connect/certs}
+      KEYCLOAK_TOKEN_URI: ${KEYCLOAK_TOKEN_URI:-http://keycloak:8080/realms/notification-platform/protocol/openid-connect/token}
+      KEYCLOAK_ADMIN_SERVER_URL: ${KEYCLOAK_ADMIN_SERVER_URL:-http://keycloak:8080}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-notification-platform}
+      KEYCLOAK_ADMIN_CLIENT_ID: ${KEYCLOAK_ADMIN_CLIENT_ID:-notification-admin-sync}
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${NOTIFICATION_ADMIN_SYNC_CLIENT_SECRET:?NOTIFICATION_ADMIN_SYNC_CLIENT_SECRET must be set}
+      KEYCLOAK_UI_CLIENT_ID: ${KEYCLOAK_UI_CLIENT_ID:-notification-ui}
+      KEYCLOAK_UI_CLIENT_SECRET: ${NOTIFICATION_UI_CLIENT_SECRET:?NOTIFICATION_UI_CLIENT_SECRET must be set}
+      KEYCLOAK_ADMIN_SYNC_ENABLED: "true"
+      NOTIFICATION_UI_PUBLIC_URL: ${NOTIFICATION_UI_PUBLIC_URL:-http://localhost:3002}
+      WEBHOOK_TIMEOUT_MS: ${WEBHOOK_TIMEOUT_MS:-5000}
+      WEBHOOK_MAX_RETRIES: ${WEBHOOK_MAX_RETRIES:-5}
+      WEBHOOK_BACKOFF_SECONDS: ${WEBHOOK_BACKOFF_SECONDS:-30,120,600,1800,7200}
+      WEBHOOK_ALLOW_PRIVATE_TARGETS: "false"
+      WEBHOOK_RETRY_BATCH_SIZE: ${WEBHOOK_RETRY_BATCH_SIZE:-50}
+      NOTIFICATION_SMS_MODE: ${NOTIFICATION_SMS_MODE:-mock}
+      NOTIFICATION_EMAIL_MODE: ${NOTIFICATION_EMAIL_MODE:-mock}
+      WHATSAPP_MODE: ${WHATSAPP_MODE:-meta}
+    ports:
+      - "${NOTIFICATION_API_PORT:-8083}:8083"
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD", "curl", "-fsS", "http://localhost:8083/actuator/health/readiness" ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - notification-network
+    restart: unless-stopped
+
+  notification-scheduler:
+    image: technesian/cura-notification-service:${NOTIFICATION_IMAGE_TAG:-latest}
+    container_name: ${NOTIFICATION_SCHEDULER_CONTAINER_NAME:-notification-scheduler}
+    environment:
+      PORT: 8084
+      APP_ROLE: SCHEDULER
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      NOTIFICATION_ENFORCE_HARDENING: ${NOTIFICATION_ENFORCE_HARDENING:-true}
+      NOTIFICATION_DB_URL: jdbc:postgresql://db:5432/${NOTIFICATION_DB_NAME:-notification_db}
+      NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER:-notification_user}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_pass}
+      NOTIFICATION_DB_ADMIN_USER: ${POSTGRES_USER:-postgres}
+      NOTIFICATION_DB_ADMIN_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: ${RABBITMQ_USER:-cura_mq}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-cura_mq_pass}
+      NOTIFICATION_PII_ENCRYPTION_KEY: ${NOTIFICATION_PII_ENCRYPTION_KEY:?NOTIFICATION_PII_ENCRYPTION_KEY must be set}
+      PROVIDER_WEBHOOK_SECRET: ${PROVIDER_WEBHOOK_SECRET:?PROVIDER_WEBHOOK_SECRET must be set}
+      KEYCLOAK_ENABLED: "true"
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://keycloak:8080}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/notification-platform}
+      KEYCLOAK_JWKS_URI: ${KEYCLOAK_JWKS_URI:-http://keycloak:8080/realms/notification-platform/protocol/openid-connect/certs}
+      KEYCLOAK_UI_CLIENT_SECRET: ${NOTIFICATION_UI_CLIENT_SECRET:?NOTIFICATION_UI_CLIENT_SECRET must be set}
+      WEBHOOK_ALLOW_PRIVATE_TARGETS: "false"
+      WEBHOOK_RETRY_BATCH_SIZE: ${WEBHOOK_RETRY_BATCH_SIZE:-50}
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      notification-api:
+        condition: service_healthy
+    networks:
+      - notification-network
+    restart: unless-stopped
+
+  notification-worker:
+    image: technesian/cura-notification-service:${NOTIFICATION_IMAGE_TAG:-latest}
+    container_name: ${NOTIFICATION_WORKER_CONTAINER_NAME:-notification-worker}
+    environment:
+      PORT: 8085
+      APP_ROLE: WORKER
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-prod}
+      NOTIFICATION_ENFORCE_HARDENING: ${NOTIFICATION_ENFORCE_HARDENING:-true}
+      NOTIFICATION_DB_URL: jdbc:postgresql://db:5432/${NOTIFICATION_DB_NAME:-notification_db}
+      NOTIFICATION_DB_USER: ${NOTIFICATION_DB_USER:-notification_user}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:-notification_pass}
+      NOTIFICATION_DB_ADMIN_USER: ${POSTGRES_USER:-postgres}
+      NOTIFICATION_DB_ADMIN_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USERNAME: ${RABBITMQ_USER:-cura_mq}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-cura_mq_pass}
+      NOTIFICATION_PII_ENCRYPTION_KEY: ${NOTIFICATION_PII_ENCRYPTION_KEY:?NOTIFICATION_PII_ENCRYPTION_KEY must be set}
+      PROVIDER_WEBHOOK_SECRET: ${PROVIDER_WEBHOOK_SECRET:?PROVIDER_WEBHOOK_SECRET must be set}
+      KEYCLOAK_ENABLED: "true"
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://keycloak:8080}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/notification-platform}
+      KEYCLOAK_JWKS_URI: ${KEYCLOAK_JWKS_URI:-http://keycloak:8080/realms/notification-platform/protocol/openid-connect/certs}
+      KEYCLOAK_UI_CLIENT_SECRET: ${NOTIFICATION_UI_CLIENT_SECRET:?NOTIFICATION_UI_CLIENT_SECRET must be set}
+      WEBHOOK_TIMEOUT_MS: ${WEBHOOK_TIMEOUT_MS:-5000}
+      WEBHOOK_MAX_RETRIES: ${WEBHOOK_MAX_RETRIES:-5}
+      WEBHOOK_BACKOFF_SECONDS: ${WEBHOOK_BACKOFF_SECONDS:-30,120,600,1800,7200}
+      WEBHOOK_ALLOW_PRIVATE_TARGETS: "false"
+      NOTIFICATION_SMS_MODE: ${NOTIFICATION_SMS_MODE:-mock}
+      NOTIFICATION_EMAIL_MODE: ${NOTIFICATION_EMAIL_MODE:-mock}
+      WHATSAPP_MODE: ${WHATSAPP_MODE:-meta}
+    depends_on:
+      db:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      notification-api:
+        condition: service_healthy
+    networks:
+      - notification-network
+    restart: unless-stopped
+
+  notification-ui:
+    build:
+      context: ../notification-ui
+      dockerfile: Dockerfile
+    image: technesian/cura-notification-ui:${NOTIFICATION_UI_IMAGE_TAG:-latest}
+    container_name: ${NOTIFICATION_UI_CONTAINER_NAME:-notification-ui}
+    environment:
+      PORT: 3002
+      NODE_ENV: production
+      NOTIFICATION_SERVICE_URL: http://notification-api:8083
+      KEYCLOAK_URL: ${KEYCLOAK_URL:-http://keycloak:8080}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:-notification-platform}
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/notification-platform}
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080/realms/notification-platform
+      KEYCLOAK_PUBLIC_URL: ${KEYCLOAK_PUBLIC_URL:-http://localhost:8180/realms/notification-platform}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_UI_CLIENT_ID:-notification-ui}
+      KEYCLOAK_CLIENT_SECRET: ${NOTIFICATION_UI_CLIENT_SECRET:?NOTIFICATION_UI_CLIENT_SECRET must be set}
+      NOTIFICATION_UI_PUBLIC_URL: ${NOTIFICATION_UI_PUBLIC_URL:-http://localhost:3002}
+      SESSION_COOKIE_SECRET: ${SESSION_COOKIE_SECRET:?SESSION_COOKIE_SECRET must be set}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+    ports:
+      - "${NOTIFICATION_UI_PORT:-3002}:3002"
+    depends_on:
+      notification-api:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    networks:
+      - notification-network
+    restart: unless-stopped
+
+networks:
+  notification-network:
+    name: notification-network
+    driver: bridge
+
+volumes:
+  notification_postgres_data:
+    driver: local
+  notification_rabbitmq_data:
+    driver: local

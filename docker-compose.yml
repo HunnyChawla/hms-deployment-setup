@@ -107,7 +107,7 @@ services:
       OTP_THROTTLE_PER_HOUR: ${OTP_THROTTLE_PER_HOUR:-5}
       NOTIFICATION_SERVICE_URL: http://notification-api:8083
       PATIENT_PORTAL_INTERNAL_SECRET: ${HMS_INTERNAL_API_KEY:-hms-portal-internal-secret-token}
-      KEYCLOAK_TOKEN_URL: ${HMS_KEYCLOAK_TOKEN_URL:-http://keycloak:8080/realms/notification/protocol/openid-connect/token}
+      KEYCLOAK_TOKEN_URL: ${HMS_KEYCLOAK_TOKEN_URL:-http://keycloak:8080/realms/notification-platform/protocol/openid-connect/token}
       NOTIFICATION_INTEGRATION_CLIENT_ID: ${NOTIFICATION_INTEGRATION_CLIENT_ID:-notification-integration}
       NOTIFICATION_INTEGRATION_CLIENT_SECRET: ${NOTIFICATION_INTEGRATION_CLIENT_SECRET:-}
       NOTIFICATION_UI_URL: ${NOTIFICATION_UI_PUBLIC_URL:-http://localhost:3002}
@@ -281,7 +281,7 @@ services:
       - hms-network
     restart: unless-stopped
 
-  # Notification Service API (Internal-only; called exclusively by cura-backend)
+  # Notification Service API (Standalone Multi-Tenant Notification Platform)
   notification-api:
     build:
       context: ../notification-service
@@ -303,6 +303,13 @@ services:
       NOTIFICATION_INTERNAL_API_SECRET: ${NOTIFICATION_INTERNAL_API_SECRET:-hms-portal-internal-secret-token}
       NOTIFICATION_PII_ENCRYPTION_KEY: ${NOTIFICATION_PII_ENCRYPTION_KEY:-dev-32-byte-base64-key-change-me!!}
       PROVIDER_WEBHOOK_SECRET: ${PROVIDER_WEBHOOK_SECRET:-dev-webhook-secret-change-me}
+      NOTIFICATION_ENFORCE_HARDENING: ${NOTIFICATION_ENFORCE_HARDENING:-false}
+      OPENAPI_ENABLED: ${OPENAPI_ENABLED:-true}
+      WEBHOOK_TIMEOUT_MS: ${WEBHOOK_TIMEOUT_MS:-5000}
+      WEBHOOK_MAX_RETRIES: ${WEBHOOK_MAX_RETRIES:-5}
+      WEBHOOK_BACKOFF_SECONDS: ${WEBHOOK_BACKOFF_SECONDS:-30,120,600,1800,7200}
+      WEBHOOK_ALLOW_PRIVATE_TARGETS: ${WEBHOOK_ALLOW_PRIVATE_TARGETS:-false}
+      WEBHOOK_RETRY_BATCH_SIZE: ${WEBHOOK_RETRY_BATCH_SIZE:-50}
       KEYCLOAK_ENABLED: ${KEYCLOAK_ENABLED:-true}
       KEYCLOAK_URL: ${KEYCLOAK_URL:-http://keycloak:8080}
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:-http://localhost:8180/realms/notification-platform}
@@ -363,6 +370,7 @@ services:
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-cura_mq_pass}
       NOTIFICATION_INTERNAL_API_SECRET: ${NOTIFICATION_INTERNAL_API_SECRET:-hms-portal-internal-secret-token}
       NOTIFICATION_PII_ENCRYPTION_KEY: ${NOTIFICATION_PII_ENCRYPTION_KEY:-dev-32-byte-base64-key-change-me!!}
+      WEBHOOK_RETRY_BATCH_SIZE: ${WEBHOOK_RETRY_BATCH_SIZE:-50}
     depends_on:
       db:
         condition: service_healthy
@@ -392,6 +400,10 @@ services:
       RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-cura_mq_pass}
       NOTIFICATION_INTERNAL_API_SECRET: ${NOTIFICATION_INTERNAL_API_SECRET:-hms-portal-internal-secret-token}
       NOTIFICATION_PII_ENCRYPTION_KEY: ${NOTIFICATION_PII_ENCRYPTION_KEY:-dev-32-byte-base64-key-change-me!!}
+      WEBHOOK_TIMEOUT_MS: ${WEBHOOK_TIMEOUT_MS:-5000}
+      WEBHOOK_MAX_RETRIES: ${WEBHOOK_MAX_RETRIES:-5}
+      WEBHOOK_BACKOFF_SECONDS: ${WEBHOOK_BACKOFF_SECONDS:-30,120,600,1800,7200}
+      WEBHOOK_ALLOW_PRIVATE_TARGETS: ${WEBHOOK_ALLOW_PRIVATE_TARGETS:-false}
       NOTIFICATION_SMS_MODE: ${NOTIFICATION_SMS_MODE:-mock}
       NOTIFICATION_EMAIL_MODE: ${NOTIFICATION_EMAIL_MODE:-mock}
       WHATSAPP_MODE: ${WHATSAPP_MODE:-meta}
@@ -423,7 +435,7 @@ services:
       - hms-network
     restart: unless-stopped
 
-  # Keycloak Identity Provider (Single realm 'notification' per environment)
+  # Keycloak Identity Provider (Multi-tenant realm 'notification-platform')
   keycloak:
     image: quay.io/keycloak/keycloak:${KEYCLOAK_VERSION:-26.1.4}
     container_name: ${KEYCLOAK_CONTAINER_NAME:-cura-keycloak}
