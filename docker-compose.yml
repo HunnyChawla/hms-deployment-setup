@@ -108,10 +108,9 @@ services:
       NOTIFICATION_SERVICE_URL: http://notification-api:8083
       PATIENT_PORTAL_INTERNAL_SECRET: ${HMS_INTERNAL_API_KEY:-hms-portal-internal-secret-token}
       KEYCLOAK_TOKEN_URL: ${HMS_KEYCLOAK_TOKEN_URL:-http://keycloak:8080/realms/notification-platform/protocol/openid-connect/token}
-      NOTIFICATION_INTEGRATION_CLIENT_ID: ${NOTIFICATION_INTEGRATION_CLIENT_ID:-notification-integration}
+      NOTIFICATION_INTEGRATION_CLIENT_ID: ${NOTIFICATION_INTEGRATION_CLIENT_ID:-}
       NOTIFICATION_INTEGRATION_CLIENT_SECRET: ${NOTIFICATION_INTEGRATION_CLIENT_SECRET:-}
       NOTIFICATION_UI_URL: ${NOTIFICATION_UI_PUBLIC_URL:-http://localhost:3002}
-      RABBITMQ_URL: amqp://${RABBITMQ_USER:-cura_mq}:${RABBITMQ_PASSWORD:-cura_mq_pass}@rabbitmq:5672/
 
       # OpenTelemetry & Grafana Cloud Observability
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-hms-backend}
@@ -168,8 +167,10 @@ services:
       WORKER_BATCH_SIZE: ${WORKER_BATCH_SIZE:-10}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
       WORKER_STALE_LOCK_SECONDS: ${WORKER_STALE_LOCK_SECONDS:-300}
-      RABBITMQ_URL: amqp://${RABBITMQ_USER:-cura_mq}:${RABBITMQ_PASSWORD:-cura_mq_pass}@rabbitmq:5672/
-      RABBITMQ_EVENTS_EXCHANGE: cura.events.exchange
+      NOTIFICATION_SERVICE_URL: http://notification-api:8083
+      KEYCLOAK_TOKEN_URL: ${HMS_KEYCLOAK_TOKEN_URL:-http://keycloak:8080/realms/notification-platform/protocol/openid-connect/token}
+      NOTIFICATION_INTEGRATION_CLIENT_ID: ${NOTIFICATION_INTEGRATION_CLIENT_ID:-}
+      NOTIFICATION_INTEGRATION_CLIENT_SECRET: ${NOTIFICATION_INTEGRATION_CLIENT_SECRET:-}
     volumes:
       # MUST be the same bind paths as hms-backend. From Phase 2 the worker
       # renders documents the API serves, so they have to share a filesystem.
@@ -453,7 +454,7 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-change-me-keycloak-admin}
       KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-http://localhost:8180}
-      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: ${KEYCLOAK_HOSTNAME_BACKCHANNEL_DYNAMIC:-false}
       KC_PROXY_HEADERS: ${KEYCLOAK_PROXY_HEADERS:-xforwarded}
       KC_HTTP_ENABLED: ${KEYCLOAK_HTTP_ENABLED:-true}
     ports:
